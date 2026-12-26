@@ -60,8 +60,8 @@ export function drawHero(g, x, y, def, opts = {}) {
   const moving = !!opts.moving;
   const dx = opts.dx ?? 0;
   const dead = !!opts.dead;
-  const bob = moving ? Math.abs(Math.sin(t * 9 + x * 0.05)) * 2.2 : Math.sin(t * 2 + x * 0.01) * 0.6;
-  const swing = moving ? Math.sin(t * 9 + x * 0.05) * 4 : 0;
+  const bob = moving ? Math.abs(Math.sin(t * 9)) * 2.2 : Math.sin(t * 2 + x * 0.01) * 0.6;
+  const swing = moving ? Math.sin(t * 9) * 4 : 0;
   const face = dx < -0.15 ? -1 : 1;
 
   g.save();
@@ -79,7 +79,7 @@ export function drawHero(g, x, y, def, opts = {}) {
     const targetH = 68;
     const sc = targetH / ih;
     const dw = iw * sc, dh = ih * sc;
-    const tilt = moving ? Math.sin(t * 9 + x * 0.05) * 0.05 : 0;
+    const tilt = moving ? Math.sin(t * 9) * 0.05 : 0;
 
     g.save();
     g.translate(0, -bob);
