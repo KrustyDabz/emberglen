@@ -42,6 +42,9 @@ const HERO_IMG_PATHS = {
   priest: 'assets/priest.png'
 };
 
+// Which way each class art faces by default: 1 = right, -1 = left.
+const HERO_ART_FACING = { warrior: 1, mage: -1, thief: -1, priest: 1 };
+
 const HERO_IMGS = {};
 function getHeroImg(id) {
   const path = HERO_IMG_PATHS[id];
@@ -81,9 +84,10 @@ export function drawHero(g, x, y, def, opts = {}) {
     const dw = iw * sc, dh = ih * sc;
     const tilt = moving ? Math.sin(t * 9) * 0.05 : 0;
 
+    const native = HERO_ART_FACING[def.id] || 1;
     g.save();
     g.translate(0, -bob);
-    g.scale(face, 1);
+    g.scale(face * native, 1);
     g.rotate(tilt);
     g.drawImage(img, -dw / 2, -dh + 4, dw, dh);
     g.restore();
