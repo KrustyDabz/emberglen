@@ -44,7 +44,8 @@ function defaultServer() {
   const saved = savedServer();
   if (saved) return saved;
   const native = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) || location.protocol === 'capacitor:';
-  if (native) return '';
+  // The Android app points at the hosted server by default; players can change it under "Server address".
+  if (native) return 'wss://emberglen.onrender.com/ws';
   if (location.protocol === 'http:' || location.protocol === 'https:') {
     return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
   }

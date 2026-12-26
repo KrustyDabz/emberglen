@@ -6,6 +6,12 @@ A small online 2D fantasy role-playing game for Android and the web, made for pl
 - **Server:** Node.js with WebSockets (`ws`) and SQLite (`node:sqlite`).
 - **Art:** hand-drawn style character portraits and title art (made for this project) plus code-drawn sprites, maps and effects.
 
+## Play now
+
+- Web: https://emberglen.onrender.com
+- Android APK: https://github.com/raffsauce/emberglen/releases/download/v0.1.0/emberglen-0.1.0.apk (the app already points at the hosted server)
+- Hosted server: Render free web service `emberglen` (sleeps after about 15 minutes with no players; saves reset when it restarts). For saves that never reset, add a Render Disk mounted at `/var/data`, set `DATA_DIR=/var/data`, and move the service to the Starter plan (about 7 dollars a month). Or host on your own Windows PC with `HOSTING-WINDOWS.md` (ngrok tunnel).
+
 ## What is in version 0.1
 
 - Accounts (username + password) and one character per account, saved on the server automatically.
