@@ -56,6 +56,10 @@ The backup repo is private: `https://github.com/raffsauce/emberglen-saves`. The 
 
 The Render service `emberglen` has these variables set, plus `SAVE_BACKUP_INTERVAL_MS=10000`.
 
+## Deploy
+
+A push to `main` starts a GitHub Actions workflow (`.github/workflows/deploy.yml`) that asks Render to deploy the `emberglen` service. It uses the repository secret `RENDER_API_KEY` (a Render API key) and the service id in the workflow file. You can also run the workflow by hand from the Actions tab.
+
 ## Tests
 | `DATA_DIR` | - | Folder for `emberglen.db` |
 

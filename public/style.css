@@ -219,8 +219,9 @@ h1, h2, h3 { font-family: Georgia, "Times New Roman", serif; letter-spacing: .5p
   position: relative; width: 44px; height: 44px; border-radius: 50%;
   border: 1px solid rgba(255,255,255,.28); background: rgba(26, 40, 58, .86); font-size: 17px; padding: 0;
 }
-.pot-btn b { position: absolute; right: -3px; bottom: -3px; background: #14202c; border: 1px solid rgba(255,255,255,.3); border-radius: 99px; font-size: 10px; padding: 0 5px; line-height: 15px; }
-.pot-btn.empty { opacity: .4; }
+.pot-btn b { position: absolute; right: -4px; bottom: -4px; min-width: 17px; background: #0b1520; color: #ffffff; border: 1px solid rgba(255,255,255,.7); border-radius: 99px; font-size: 11px; font-weight: 800; padding: 0 5px; line-height: 16px; text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,.6); }
+.pot-btn.empty { opacity: .45; }
+.pot-btn.empty b { color: #ffb3a8; }
 
 .interact-btn {
   position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 118px); transform: translateX(-50%);

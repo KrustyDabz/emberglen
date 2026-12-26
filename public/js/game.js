@@ -224,7 +224,7 @@ function buildSkillsUI() {
     b.className = 'skill-btn';
     b.dataset.skill = id;
     b.innerHTML = `<span class="sk-ic">${SKILL_ICONS[id] || '✨'}</span><span class="sk-name">${esc(sk.name)}</span><span class="sk-cd"></span>`;
-    b.addEventListener('click', () => doSkill(id));
+    onPress(b, () => doSkill(id));
     wrap.appendChild(b);
   });
 }
@@ -503,8 +503,12 @@ function setupStick() {
     const len = Math.hypot(dx, dy);
     const max = r.width / 2 + 8;
     if (len > max) { dx = (dx / len) * max; dy = (dy / len) * max; }
-    state.stick.dx = dx / max; state.stick.dy = dy / max;
-    setKnob(state.stick.dx, state.stick.dy);
+    const nx = dx / max, ny = dy / max; // how far the knob is from the center, 0..1 (drawing only)
+    setKnob(nx, ny);
+    // One base run speed: as soon as the stick leaves the small center zone, move at full speed in that direction.
+    const m = Math.hypot(nx, ny);
+    if (m < 0.22) { state.stick.dx = 0; state.stick.dy = 0; }
+    else { state.stick.dx = nx / m; state.stick.dy = ny / m; }
   };
   zone.addEventListener('pointerdown', (e) => {
     if (state.stick.active) return;
@@ -594,6 +598,16 @@ function onTapWorld(wx, wy) {
 }
 
 // ------------------------------------------------------------ actions
+
+// In-game buttons act on pointerdown, not click. On Android, a tap with a second finger
+// (the other thumb still holds the joystick) does not send a click event.
+function onPress(el, fn) {
+  el.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    fn(e);
+  });
+}
 
 function doAttack() {
   if (!state.self || state.selfDead || state.panel === 'dialog') return;
@@ -1111,10 +1125,10 @@ function init() {
   $('panelClose').addEventListener('click', closePanel);
   $('panel').addEventListener('pointerdown', (e) => { if (e.target === $('panel')) closePanel(); });
 
-  $('btnAttack').addEventListener('click', doAttack);
-  $('btnHeal').addEventListener('click', () => useBestPotion(['small_hp', 'large_hp']));
-  $('btnMana').addEventListener('click', () => useBestPotion(['small_mp', 'large_mp']));
-  $('btnInteract').addEventListener('click', () => { if (state.nearNpc) interactNpc(state.nearNpc.id); });
+  onPress($('btnAttack'), doAttack);
+  onPress($('btnHeal'), () => useBestPotion(['small_hp', 'large_hp']));
+  onPress($('btnMana'), () => useBestPotion(['small_mp', 'large_mp']));
+  onPress($('btnInteract'), () => { if (state.nearNpc) interactNpc(state.nearNpc.id); });
 
   $('inviteYes').addEventListener('click', () => {
     if (state.invite) state.net.send({ t: 'party', action: 'accept', fromId: state.invite.fromId });
