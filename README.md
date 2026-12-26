@@ -20,6 +20,7 @@ A small online 2D fantasy role-playing game for Android and the web, made for pl
 - Shared world: Emberglen Town (safe, 6 NPCs), Glowmoss Wilds (slimes, imps, moss wolves) and the Hollow Deep dungeon (cinder bats, bone wardens, the Hollow King boss).
 - 7 quests: one main story chain that leads to the dungeon, plus side quests (talk, defeat, collect, visit).
 - Loot, gold, potions, equipment, shops, storage, level ups, a bag, quest log and a help screen.
+- Tap another player to see their character sheet (stats, health, gear). Trade items and gold with them; both sides press Ready. Shopkeepers buy spare gear at 40% of the price.
 - Party (up to 8), shared experience for nearby party members, party health bars, world chat and party chat.
 - Touch controls: virtual stick, attack, skills and potion buttons. Keyboard also works on desktop (WASD, 1-3, Space, E, C/Enter, B, Q, H, Esc).
 
@@ -55,6 +56,10 @@ The live database is always SQLite. When the three `SAVE_BACKUP_*` variables are
 The backup repo is private: `https://github.com/raffsauce/emberglen-saves`. The token and key live only in Render environment variables. If GitHub is unreachable, the game keeps saving to the local disk file and retries the backup on the next tick.
 
 The Render service `emberglen` has these variables set, plus `SAVE_BACKUP_INTERVAL_MS=10000`.
+
+## Deploy
+
+A push to `main` starts a GitHub Actions workflow (`.github/workflows/deploy.yml`) that asks Render to deploy the `emberglen` service. It uses the repository secret `RENDER_API_KEY` (a Render API key) and the service id in the workflow file. You can also run the workflow by hand from the Actions tab.
 
 ## Tests
 | `DATA_DIR` | - | Folder for `emberglen.db` |

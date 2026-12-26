@@ -35,33 +35,13 @@ function outlineText(g, text, x, y, fill, stroke = 'rgba(10,14,20,.85)', width =
 
 // ------------------------------------------------------------ hero sprite
 
-const HERO_IMG_PATHS = {
-  warrior: 'assets/warrior.png',
-  mage: 'assets/mage.png',
-  thief: 'assets/thief.png',
-  priest: 'assets/priest.png'
-};
-
-const HERO_IMGS = {};
-function getHeroImg(id) {
-  const path = HERO_IMG_PATHS[id];
-  if (!path) return null;
-  if (!HERO_IMGS[id]) {
-    const img = new Image();
-    img.src = path;
-    HERO_IMGS[id] = img;
-  }
-  const img = HERO_IMGS[id];
-  return (img.complete && img.naturalWidth > 0) ? img : null;
-}
-
 export function drawHero(g, x, y, def, opts = {}) {
   const t = opts.time || 0;
   const moving = !!opts.moving;
   const dx = opts.dx ?? 0;
   const dead = !!opts.dead;
-  const bob = moving ? Math.abs(Math.sin(t * 9)) * 3.0 : Math.sin(t * 2 + x * 0.01) * 0.8;
-  const swing = moving ? Math.sin(t * 9) * 4 : 0;
+  const bob = moving ? Math.abs(Math.sin(t * 9 + x * 0.05)) * 2.2 : Math.sin(t * 2 + x * 0.01) * 0.6;
+  const swing = moving ? Math.sin(t * 9 + x * 0.05) * 4 : 0;
   const face = dx < -0.15 ? -1 : 1;
 
   g.save();
@@ -70,27 +50,7 @@ export function drawHero(g, x, y, def, opts = {}) {
 
   // shadow
   g.fillStyle = 'rgba(0,0,0,.28)';
-  g.beginPath(); g.ellipse(0, 0, 14, 5.5, 0, 0, TAU); g.fill();
-
-  // Draw HD hero render if available (falls back to procedural for NPCs or while loading)
-  const img = getHeroImg(def.id);
-  if (img) {
-    const iw = img.naturalWidth, ih = img.naturalHeight;
-    const targetH = 68;
-    const sc = targetH / ih;
-    const dw = iw * sc, dh = ih * sc;
-    const tilt = moving ? Math.sin(t * 9) * 0.05 : 0;
-
-    g.save();
-    g.translate(0, -bob);
-    g.scale(-face, 1);
-    g.rotate(tilt);
-    g.drawImage(img, -dw / 2, -dh + 4, dw, dh);
-    g.restore();
-
-    g.restore();
-    return;
-  }
+  g.beginPath(); g.ellipse(0, 0, 13, 5.5, 0, 0, TAU); g.fill();
 
   // legs
   g.fillStyle = '#3a3346';
@@ -194,28 +154,6 @@ function drawNpc(g, npc, time) {
 
 // ------------------------------------------------------------ monsters
 
-const MONSTER_IMG_PATHS = {
-  slime: 'assets/slime.png',
-  imp: 'assets/imp.png',
-  wolf: 'assets/wolf.png',
-  bat: 'assets/bat.png',
-  warden: 'assets/warden.png',
-  hollow_king: 'assets/hollow_king.png'
-};
-
-const MONSTER_IMGS = {};
-function getMonsterImg(id) {
-  const path = MONSTER_IMG_PATHS[id];
-  if (!path) return null;
-  if (!MONSTER_IMGS[id]) {
-    const img = new Image();
-    img.src = path;
-    MONSTER_IMGS[id] = img;
-  }
-  const img = MONSTER_IMGS[id];
-  return (img.complete && img.naturalWidth > 0) ? img : null;
-}
-
 function drawMonster(g, m, def, time, opts = {}) {
   const t = time;
   const x = opts.x ?? m.x, y = opts.y ?? m.y;
@@ -227,32 +165,6 @@ function drawMonster(g, m, def, time, opts = {}) {
   // shadow
   g.fillStyle = 'rgba(0,0,0,.28)';
   g.beginPath(); g.ellipse(0, 2, s * 0.95, s * 0.42, 0, 0, TAU); g.fill();
-
-  // Draw HD monster render if available
-  const img = getMonsterImg(def.id);
-  if (img) {
-    const iw = img.naturalWidth, ih = img.naturalHeight;
-    const scaleH = def.id === 'wolf' ? s * 2.75 : def.id === 'imp' ? s * 2.65 : s * 2.35;
-    const sc = scaleH / ih;
-    const dw = iw * sc, dh = ih * sc;
-
-    let sx = 1, sy = 1, oy = 0;
-    if (def.id === 'slime') {
-      const wob = Math.sin(t * 3.5 + x * 0.02);
-      sx = 1 + wob * 0.05;
-      sy = 1 - wob * 0.05;
-    } else if (def.id === 'imp') {
-      oy = Math.sin(t * 4 + x * 0.02) * 2.5;
-    } else if (def.id === 'wolf') {
-      oy = -Math.abs(Math.sin(t * 7 + x * 0.02)) * 2.2;
-      sx = 1 + Math.sin(t * 7 + x * 0.02) * 0.025;
-    }
-
-    g.scale(sx, sy);
-    g.drawImage(img, -dw / 2, -dh + oy + 4, dw, dh);
-    g.restore();
-    return;
-  }
 
   if (def.id === 'slime') {
     const wob = Math.sin(t * 3.5 + x * 0.02) * 2;
@@ -613,7 +525,7 @@ export class Renderer {
     let camX = px - viewW / 2, camY = py - viewH / 2;
     camX = Math.max(0, Math.min(Math.max(0, map.w - viewW), camX));
     camY = Math.max(0, Math.min(Math.max(0, map.h - viewH), camY));
-    st.cam = { x: camX, y: camY };
+    this.cam = st.cam = { x: camX, y: camY };
 
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     // Ground color backdrop in case the view is larger than the map.

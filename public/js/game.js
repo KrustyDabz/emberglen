@@ -28,9 +28,10 @@ const state = {
   chat: [], chatChan: 'world', chatUnread: 0, online: 0,
   panel: null, dialog: null, dialogTab: 'quests',
   stick: { active: false, id: null, dx: 0, dy: 0 }, keys: new Set(),
+  attackHeld: false, attackPointer: null,
   lastSendAt: 0, lastSentPos: { x: 0, y: 0 },
   skillReadyAt: {}, attackReadyAt: 0,
-  invite: null, now: 0, nearNpc: null, renderer: null
+  invite: null, trade: null, tradeInvite: null, profile: null, now: 0, nearNpc: null, renderer: null
 };
 
 // ------------------------------------------------------------ helpers
@@ -158,6 +159,8 @@ function doCreate() {
 function enterGame(msg, isTravel = false) {
   state.mapId = msg.mapId;
   state.mapInfo = msg.mapInfo;
+  // Set self first so the player list can skip our own entry.
+  if (!isTravel && msg.self) { state.self = msg.self; state.selfId = msg.self.id; }
   state.players = new Map();
   state.monsters = new Map();
   for (const p of msg.players || []) {
@@ -177,8 +180,6 @@ function enterGame(msg, isTravel = false) {
   state.fx = []; state.floats = [];
   state.lastSentPos = { x: px, y: py };
   if (!isTravel) {
-    state.self = msg.self;
-    state.selfId = msg.self.id;
     state.party = msg.party || null;
     state.chat = msg.chatLog || [];
     state.online = msg.online || 1;
@@ -224,7 +225,7 @@ function buildSkillsUI() {
     b.className = 'skill-btn';
     b.dataset.skill = id;
     b.innerHTML = `<span class="sk-ic">${SKILL_ICONS[id] || '✨'}</span><span class="sk-name">${esc(sk.name)}</span><span class="sk-cd"></span>`;
-    b.addEventListener('click', () => doSkill(id));
+    onPress(b, () => doSkill(id));
     wrap.appendChild(b);
   });
 }
@@ -239,7 +240,7 @@ function applySelf(self) {
   $('meLvl').textContent = 'Lv ' + self.level;
   computeNpcMarks();
   updateHud();
-  if (state.panel === 'bag' || state.panel === 'quests' || state.panel === 'party' || state.panel === 'skills') renderPanel();
+  if (state.panel === 'bag' || state.panel === 'quests' || state.panel === 'party' || state.panel === 'skills' || state.panel === 'trade') renderPanel();
   if (state.panel === 'dialog') syncDialogQuestStates();
 }
 
@@ -475,6 +476,29 @@ state.net.on('partyInvite', (msg) => {
   $('inviteBox').classList.remove('hidden');
 });
 
+state.net.on('tradeInvite', (msg) => {
+  state.tradeInvite = msg;
+  $('tradeText').textContent = `${msg.fromName} wants to trade with you.`;
+  $('tradeBox').classList.remove('hidden');
+});
+
+state.net.on('profile', (msg) => {
+  state.profile = msg.profile;
+  if (state.panel !== 'trade') openPanel('profile');
+});
+
+state.net.on('trade', (msg) => {
+  state.trade = msg.trade;
+  if (state.panel !== 'trade') openPanel('trade');
+  else renderPanel();
+});
+
+state.net.on('tradeEnd', (msg) => {
+  state.trade = null;
+  if (state.panel === 'trade') closePanel(true);
+  if (msg.msg) toast(msg.msg, msg.good ? 'good' : 'info');
+});
+
 state.net.on('dialog', (msg) => {
   state.dialog = msg;
   const npc = NPCS[msg.npcId];
@@ -503,8 +527,12 @@ function setupStick() {
     const len = Math.hypot(dx, dy);
     const max = r.width / 2 + 8;
     if (len > max) { dx = (dx / len) * max; dy = (dy / len) * max; }
-    state.stick.dx = dx / max; state.stick.dy = dy / max;
-    setKnob(state.stick.dx, state.stick.dy);
+    const nx = dx / max, ny = dy / max; // how far the knob is from the center, 0..1 (drawing only)
+    setKnob(nx, ny);
+    // One base run speed: as soon as the stick leaves the small center zone, move at full speed in that direction.
+    const m = Math.hypot(nx, ny);
+    if (m < 0.22) { state.stick.dx = 0; state.stick.dy = 0; }
+    else { state.stick.dx = nx / m; state.stick.dy = ny / m; }
   };
   zone.addEventListener('pointerdown', (e) => {
     if (state.stick.active) return;
@@ -562,7 +590,7 @@ function setupCanvas() {
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
     down = null;
     if (moved > 14 || state.screen !== 'game' || !state.renderer) return;
-    const cam = state.renderer.cam || { x: 0, y: 0 };
+    const cam = state.cam || state.renderer.cam || { x: 0, y: 0 };
     const zoom = state.renderer.zoom;
     const wx = cam.x + e.clientX / zoom, wy = cam.y + e.clientY / zoom;
     onTapWorld(wx, wy);
@@ -581,6 +609,15 @@ function onTapWorld(wx, wy) {
     if (d < hitR && dist(m.x, m.y, state.localPos.x, state.localPos.y) < 420 && d < bestD) { bestD = d; best = m; }
   }
   if (best) { state.targetId = best.id; return; }
+  // other players: tap one to open their character sheet
+  for (const p of state.players.values()) {
+    if (p.id === state.selfId) continue;
+    const d = Math.hypot(wx - p.x, (wy - (p.y - 34)) * 0.85);
+    if (d < 34 && dist(p.x, p.y, state.localPos.x, state.localPos.y) < 620) {
+      state.net.send({ t: 'inspect', targetId: p.id });
+      return;
+    }
+  }
   // NPCs
   for (const npc of Object.values(NPCS)) {
     if (npc.map !== state.mapId) continue;
@@ -594,6 +631,16 @@ function onTapWorld(wx, wy) {
 }
 
 // ------------------------------------------------------------ actions
+
+// In-game buttons act on pointerdown, not click. On Android, a tap with a second finger
+// (the other thumb still holds the joystick) does not send a click event.
+function onPress(el, fn) {
+  el.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    fn(e);
+  });
+}
 
 function doAttack() {
   if (!state.self || state.selfDead || state.panel === 'dialog') return;
@@ -618,6 +665,38 @@ function doSkill(skillId) {
   if (state.self.mp < sk.mp) return toast('Not enough mana.', 'warn', 1800);
   state.skillReadyAt[skillId] = now + sk.cd * 1000;
   state.net.send({ t: 'skill', skill: skillId, targetId: state.targetId || undefined });
+}
+
+// Attack button: hold it to keep attacking. Slide the held thumb onto a skill, potion or
+// Talk button to use that instead (and stop attacking); slide back to Attack to resume.
+function setupAttackButton() {
+  const btn = $('btnAttack');
+  const stop = () => { state.attackHeld = false; state.attackPointer = null; };
+  btn.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    state.attackHeld = true; state.attackPointer = e.pointerId;
+    try { btn.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    doAttack();
+  });
+  btn.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== state.attackPointer) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    if (!el || !el.closest) return;
+    if (el.closest('#btnAttack')) { state.attackHeld = true; return; }
+    const other = el.closest('.skill-btn, .pot-btn, #btnInteract');
+    if (!other) return;
+    state.attackHeld = false;
+    if (other.classList.contains('skill-btn')) doSkill(other.dataset.skill);
+    else if (other.id === 'btnHeal') useBestPotion(['small_hp', 'large_hp']);
+    else if (other.id === 'btnMana') useBestPotion(['small_mp', 'large_mp']);
+    else if (state.nearNpc) interactNpc(state.nearNpc.id);
+  });
+  const end = (e) => { if (e.pointerId === state.attackPointer) stop(); };
+  btn.addEventListener('pointerup', end);
+  btn.addEventListener('pointercancel', end);
+  btn.addEventListener('lostpointercapture', end);
+  window.addEventListener('blur', stop);
 }
 
 function useBestPotion(ids) {
@@ -691,9 +770,12 @@ function openPanel(name) {
   $('panel').classList.remove('hidden');
   renderPanel();
 }
-function closePanel() {
+function closePanel(silent = false) {
+  if (state.panel === 'trade' && state.trade && !silent) state.net.send({ t: 'trade', action: 'cancel' });
+  if (state.panel === 'trade') state.trade = null;
   state.panel = null;
   state.dialog = null;
+  state.profile = null;
   $('panel').classList.add('hidden');
   $('panelBody').innerHTML = '';
 }
@@ -818,6 +900,7 @@ function renderPanel() {
       <p>Drag the stick in the lower left corner to walk. On a computer, use WASD or the arrow keys.</p>
       <p>Tap the red Attack button (or Space) to hit the nearest monster. Tap a monster to pick a target.</p>
       <p>Your three class skills sit next to the Attack button. They unlock at levels 1, 5 and 10.</p>
+      <p>Hold Attack to keep attacking. While you hold it, slide your thumb onto a skill, a potion or Talk to use that instead.</p>
       <p>The two small buttons use your health and mana potions.</p>
       <h4>People and quests</h4>
       <p>Tap a person in town (or the Talk button) when you stand near them. A <b style="color:#ffe08a">!</b> means a new quest, a <b style="color:#9ff0a8">?</b> means a quest is ready to turn in.</p>
@@ -825,10 +908,62 @@ function renderPanel() {
       <h4>Playing together</h4>
       <p>Open Party to create a party and invite online friends by name. The party list shows everyone's health.</p>
       <p>Open Chat to talk in world chat or party chat. Party members share experience.</p>
+      <p>Tap another player to see their character sheet and gear. Press Trade there to swap items and gold with them. Add what you want to give, then both players press Ready.</p>
+      <p>Shopkeepers also buy spare gear and items from your bag for 40% of the shop price.</p>
       <h4>Safety and saving</h4>
       <p>The town is safe. Monsters live in the Glowmoss Wilds (east gate) and in the Hollow Deep dungeon in the far north-east. If you fall, you wake up at the entrance of the area.</p>
       <p>Your character, items, gold and quests save on the server automatically.</p>
       <p class="muted">Tip: press Esc to close windows.</p>`;
+  } else if (state.panel === 'profile') {
+    const p = state.profile;
+    if (!p) { title.textContent = 'Player'; body.innerHTML = '<p class="muted">Loading...</p>'; return; }
+    title.textContent = p.name;
+    const def = CLASSES[p.cls];
+    const pct = (a, b) => Math.max(0, Math.min(100, (a / Math.max(1, b)) * 100)) + '%';
+    let html = `<div class="profile-head"><img class="portrait" src="assets/${p.cls}.jpg" alt=""><div><div class="pn">${esc(p.name)}</div><div class="pd">${esc(def ? def.name : p.cls)} · Level ${p.level}${p.party ? ' · In a party' : ''}${p.dead ? ' · Down' : ''}</div></div></div>`;
+    html += `<div class="bar hp"><i style="width:${pct(p.hp, p.maxHp)}"></i><span>${p.hp} / ${p.maxHp}</span></div><div class="bar mp" style="margin-top:5px"><i style="width:${pct(p.mp, p.maxMp)}"></i><span>${p.mp} / ${p.maxMp}</span></div>`;
+    html += `<div class="stat-grid"><div><small>Attack</small><b>${p.atk}</b></div><div><small>Defense</small><b>${p.def}</b></div><div><small>Crit chance</small><b>${Math.round(p.crit * 100)}%</b></div><div><small>Move speed</small><b>${p.speed}</b></div><div><small>Attack range</small><b>${p.range}</b></div><div><small>Experience</small><b>${p.xp} / ${p.xpNext}</b></div></div>`;
+    html += `<h4>Gear</h4><div class="list">`;
+    const slots = { weapon: 'Weapon', armor: 'Armor', ring: 'Ring' };
+    for (const [slot, label] of Object.entries(slots)) {
+      const id = p.equipment?.[slot];
+      const it = id ? ITEMS[id] : null;
+      if (it) html += itemRow(id, 1, '', `${label} · ${statText(it)}${it.cls && it.cls !== p.cls ? ' · ' + CLASSES[it.cls].name : ''}`);
+      else html += `<div class="item-row"><div class="dot" style="background:#445"></div><div class="grow"><div class="nm">${label}</div><div class="ds">Nothing equipped</div></div></div>`;
+    }
+    html += `</div>`;
+    if (p.sameMap && !p.dead && !state.selfDead && p.id !== state.selfId) {
+      html += `<div class="row2" style="margin-top:12px"><button class="btn small primary" data-act="tradeRequest" data-id="${p.id}">Trade</button><button class="btn small" data-act="inspectRefresh" data-id="${p.id}">Refresh</button></div>`;
+    } else {
+      if (!p.sameMap) html += `<p class="muted" style="margin-top:10px">${esc(p.name)} is in another area. You can trade when you are both in the same area.</p>`;
+      html += `<div style="margin-top:10px"><button class="btn small" data-act="inspectRefresh" data-id="${p.id}">Refresh</button></div>`;
+    }
+    body.innerHTML = html;
+  } else if (state.panel === 'trade') {
+    const tr = state.trade;
+    if (!tr) { title.textContent = 'Trade'; body.innerHTML = '<p class="muted">No trade in progress.</p>'; return; }
+    title.textContent = `Trade with ${tr.partner.name}`;
+    const mine = tr.mine, theirs = tr.theirs;
+    const itemsHtml = (obj, editable) => {
+      const entries = Object.entries(obj || {});
+      if (!entries.length) return `<p class="muted">No items.</p>`;
+      return entries.map(([id, qty]) => itemRow(id, qty, editable ? `<button class="btn small" data-act="tRemove" data-item="${id}">Remove</button>` : '')).join('');
+    };
+    let html = `<div class="trade-cols"><div><h4>You offer ${mine.locked ? '<span class="badge2 ready">Ready</span>' : ''}</h4><div class="list">${itemsHtml(mine.items, !mine.locked)}</div>`;
+    html += `<div class="trade-gold"><span class="gold">${mine.gold} gold</span>`;
+    if (!mine.locked) html += `<input id="tradeGold" type="number" min="0" max="${s.gold}" inputmode="numeric" value="${mine.gold}"><button class="btn small" data-act="tGold">Set</button>`;
+    html += `</div><p class="muted">You have ${s.gold} gold.</p>`;
+    if (!mine.locked) {
+      html += `<h4>Add from your bag</h4><div class="list">`;
+      const bag = s.inventory.filter(i => ITEMS[i.id] && i.qty > (mine.items?.[i.id] || 0));
+      if (!bag.length) html += `<p class="muted">No more items to add.</p>`;
+      for (const inv of bag) html += itemRow(inv.id, inv.qty, `<button class="btn small" data-act="tAdd" data-item="${inv.id}">Add</button>`);
+      html += `</div>`;
+    }
+    html += `</div><div><h4>${esc(tr.partner.name)} offers ${theirs.locked ? '<span class="badge2 ready">Ready</span>' : ''}</h4><div class="list">${itemsHtml(theirs.items, false)}</div><div class="trade-gold"><span class="gold">${theirs.gold} gold</span></div></div></div>`;
+    html += `<p class="muted trade-note">${mine.locked ? (theirs.locked ? 'Trading...' : `Waiting for ${esc(tr.partner.name)} to press Ready.`) : `Press Ready when your offer is final.${theirs.locked ? ' ' + esc(tr.partner.name) + ' is ready.' : ''}`}</p>`;
+    html += `<div class="row2"><button class="btn small primary" data-act="tLock" data-locked="${mine.locked ? '0' : '1'}">${mine.locked ? 'Not ready' : 'Ready'}</button><button class="btn small danger" data-act="tCancel">Cancel</button></div>`;
+    body.innerHTML = html;
   } else if (state.panel === 'dialog') {
     renderDialog();
   }
@@ -903,14 +1038,15 @@ function renderDialog() {
         <div class="nm">${esc(it.name)}</div><div class="pr">${it.price} gold</div><div class="ds">${esc(desc)}</div></button>`;
     }
     html += `</div><p class="muted" style="margin-top:8px">You have <span class="gold">${s.gold}</span> gold.</p>`;
-    // selling
-    const sellables = s.inventory.filter(i => ITEMS[i.id] && ITEMS[i.id].type !== 'gear');
+    // selling: potions, materials and spare gear (items with no price cannot be sold)
+    const sellables = s.inventory.filter(i => ITEMS[i.id] && ITEMS[i.id].price > 0);
     html += `<h4>Sell from your bag (40% of price)</h4><div class="list">`;
     if (!sellables.length) html += `<p class="muted">Nothing to sell.</p>`;
     for (const inv of sellables) {
       const it = ITEMS[inv.id];
       const price = Math.max(1, Math.floor(it.price * 0.4));
-      html += itemRow(inv.id, inv.qty, `<button class="btn small" data-act="sell" data-item="${inv.id}">Sell ${price}g</button>`);
+      const desc = it.type === 'gear' ? `${statText(it)}${it.cls ? ' · ' + CLASSES[it.cls].name : ''}` : it.desc;
+      html += itemRow(inv.id, inv.qty, `<button class="btn small" data-act="sell" data-item="${inv.id}">Sell ${price}g</button>`, desc);
     }
     html += `</div>`;
   } else if (state.dialogTab === 'storage') {
@@ -946,6 +1082,13 @@ $('panelBody').addEventListener('click', (e) => {
     }
     case 'partyLeave': state.net.send({ t: 'party', action: 'leave' }); break;
     case 'partyKick': state.net.send({ t: 'party', action: 'kick', name: btn.dataset.name }); break;
+    case 'tradeRequest': state.net.send({ t: 'trade', action: 'request', targetId: Number(btn.dataset.id) }); break;
+    case 'inspectRefresh': state.net.send({ t: 'inspect', targetId: Number(btn.dataset.id) }); break;
+    case 'tAdd': state.net.send({ t: 'trade', action: 'add', itemId: item }); break;
+    case 'tRemove': state.net.send({ t: 'trade', action: 'remove', itemId: item }); break;
+    case 'tGold': state.net.send({ t: 'trade', action: 'gold', amount: Number($('tradeGold')?.value || 0) }); break;
+    case 'tLock': state.net.send({ t: 'trade', action: 'lock', locked: btn.dataset.locked === '1' }); break;
+    case 'tCancel': state.net.send({ t: 'trade', action: 'cancel' }); break;
   }
 });
 
@@ -964,6 +1107,9 @@ function frame(nowMs) {
   state.now = nowMs;
   if (state.screen !== 'game' || !state.self || !state.renderer) return;
   const time = nowMs / 1000;
+
+  // ----- hold Attack (or Space / J) to keep attacking as soon as each swing is ready
+  if (!state.selfDead && (state.attackHeld || state.keys.has(' ') || state.keys.has('j'))) doAttack();
 
   // ----- movement
   let ix = 0, iy = 0;
@@ -1095,6 +1241,7 @@ function init() {
   $('btnCreateBack').addEventListener('click', () => { state.net.close(); showScreen('auth'); state.net.connected = false; });
 
   setupStick();
+  setupAttackButton();
   setupKeys();
   setupCanvas();
 
@@ -1111,10 +1258,9 @@ function init() {
   $('panelClose').addEventListener('click', closePanel);
   $('panel').addEventListener('pointerdown', (e) => { if (e.target === $('panel')) closePanel(); });
 
-  $('btnAttack').addEventListener('click', doAttack);
-  $('btnHeal').addEventListener('click', () => useBestPotion(['small_hp', 'large_hp']));
-  $('btnMana').addEventListener('click', () => useBestPotion(['small_mp', 'large_mp']));
-  $('btnInteract').addEventListener('click', () => { if (state.nearNpc) interactNpc(state.nearNpc.id); });
+  onPress($('btnHeal'), () => useBestPotion(['small_hp', 'large_hp']));
+  onPress($('btnMana'), () => useBestPotion(['small_mp', 'large_mp']));
+  onPress($('btnInteract'), () => { if (state.nearNpc) interactNpc(state.nearNpc.id); });
 
   $('inviteYes').addEventListener('click', () => {
     if (state.invite) state.net.send({ t: 'party', action: 'accept', fromId: state.invite.fromId });
@@ -1125,6 +1271,16 @@ function init() {
     if (state.invite) state.net.send({ t: 'party', action: 'decline' });
     state.invite = null;
     $('inviteBox').classList.add('hidden');
+  });
+  $('tradeYes').addEventListener('click', () => {
+    if (state.tradeInvite) state.net.send({ t: 'trade', action: 'accept', fromId: state.tradeInvite.fromId });
+    state.tradeInvite = null;
+    $('tradeBox').classList.add('hidden');
+  });
+  $('tradeNo').addEventListener('click', () => {
+    if (state.tradeInvite) state.net.send({ t: 'trade', action: 'decline' });
+    state.tradeInvite = null;
+    $('tradeBox').classList.add('hidden');
   });
   $('btnReload').addEventListener('click', () => location.reload());
 

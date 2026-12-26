@@ -219,8 +219,9 @@ h1, h2, h3 { font-family: Georgia, "Times New Roman", serif; letter-spacing: .5p
   position: relative; width: 44px; height: 44px; border-radius: 50%;
   border: 1px solid rgba(255,255,255,.28); background: rgba(26, 40, 58, .86); font-size: 17px; padding: 0;
 }
-.pot-btn b { position: absolute; right: -3px; bottom: -3px; background: #14202c; border: 1px solid rgba(255,255,255,.3); border-radius: 99px; font-size: 10px; padding: 0 5px; line-height: 15px; }
-.pot-btn.empty { opacity: .4; }
+.pot-btn b { position: absolute; right: -4px; bottom: -4px; min-width: 17px; background: #0b1520; color: #ffffff; border: 1px solid rgba(255,255,255,.7); border-radius: 99px; font-size: 11px; font-weight: 800; padding: 0 5px; line-height: 16px; text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,.6); }
+.pot-btn.empty { opacity: .45; }
+.pot-btn.empty b { color: #ffb3a8; }
 
 .interact-btn {
   position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 118px); transform: translateX(-50%);
@@ -312,6 +313,23 @@ h1, h2, h3 { font-family: Georgia, "Times New Roman", serif; letter-spacing: .5p
   z-index: 35; box-shadow: 0 10px 26px rgba(0,0,0,.45);
 }
 .invite p { margin: 0; font-size: 14px; }
+#tradeBox { top: calc(env(safe-area-inset-top, 0px) + 182px); }
+
+/* character sheet and trade */
+.profile-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.profile-head .portrait { width: 52px; height: 52px; flex: none; }
+.profile-head .pn { font-weight: 800; font-size: 16px; }
+.profile-head .pd { font-size: 12px; color: #b9c6d8; }
+.stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.stat-grid > div { background: rgba(0,0,0,.22); border: 1px solid rgba(255,255,255,.08); border-radius: 10px; padding: 6px 8px; }
+.stat-grid small { display: block; font-size: 10px; color: #9fb0c6; text-transform: uppercase; letter-spacing: .3px; }
+.stat-grid b { font-size: 14px; }
+.trade-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.trade-cols h4 { margin-top: 0; }
+.trade-gold { display: flex; align-items: center; gap: 6px; margin: 8px 0 2px; flex-wrap: wrap; }
+.trade-gold input { width: 88px; padding: 7px 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,.22); background: rgba(0,0,0,.32); color: #fff; font-size: 13px; }
+.trade-note { margin: 10px 0 8px; }
+@media (max-width: 480px) { .trade-cols { grid-template-columns: 1fr; } }
 
 .conn { position: absolute; inset: 0; background: rgba(8, 12, 18, .82); z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; font-size: 16px; }
 

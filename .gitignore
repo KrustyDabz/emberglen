@@ -19,3 +19,5 @@ build/
 
 # dev-only test helpers
 tools/
+
+# the deploy workflow is added through the GitHub app (the push token has no workflow scope)
