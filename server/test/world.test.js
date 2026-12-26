@@ -232,7 +232,7 @@ test('portals move the player between maps and mark visit quests', () => {
   assert.ok(c.inbox.some(m => m.t === 'travel' && m.mapId === 'dungeon'));
 });
 
-test('monsters chase and hurt nearby players; players die and respawn', () => {
+test('monsters ignore players until provoked; provoked monsters hurt back, players die and respawn', () => {
   const env = setup({ random: () => 0.5 });
   const c = makePlayer(env, 'lee', 'mage', 'Lee');
   const p = c.p;
@@ -240,7 +240,15 @@ test('monsters chase and hurt nearby players; players die and respawn', () => {
   const slime = env.world.maps.wilds.find(m => m.type === 'slime');
   p.x = slime.x + 30; p.y = slime.y;
   p.hp = 5;
+  // standing next to a monster does not start a fight
   env.advance(200);
+  for (let i = 0; i < 8; i++) { env.world.tick(); env.advance(200); }
+  assert.equal(p.dead, false);
+  assert.ok(p.hp >= 5); // only passive regen, no damage
+  assert.notEqual(slime.state, 'chase');
+  // provoke it: one hit
+  env.world.hurtMonster(slime, 1, p);
+  assert.equal(slime.state, 'chase');
   for (let i = 0; i < 30 && !p.dead; i++) { env.advance(200); env.world.tick(); }
   assert.equal(p.dead, true);
   assert.ok(c.inbox.some(m => m.t === 'fx' && m.kind === 'playerDeath'));

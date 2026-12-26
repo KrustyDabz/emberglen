@@ -83,7 +83,7 @@ export function drawHero(g, x, y, def, opts = {}) {
 
     g.save();
     g.translate(0, -bob);
-    g.scale(-face, 1);
+    g.scale(face, 1);
     g.rotate(tilt);
     g.drawImage(img, -dw / 2, -dh + 4, dw, dh);
     g.restore();

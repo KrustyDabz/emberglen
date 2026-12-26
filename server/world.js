@@ -71,7 +71,6 @@ export class World {
     const now = this.now();
     // monsters
     for (const mapId of Object.keys(this.maps)) {
-      const mapPlayers = this.playersInMap(mapId);
       for (const m of this.maps[mapId]) {
         if (m.dead) {
           if (now >= m.respawnAt) {
@@ -91,20 +90,12 @@ export class World {
         }
         const slowed = now < m.slowUntil;
         const speed = m.def.speed * (slowed ? 0.45 : 1) * (TICK_MS / 1000);
-        // pick target
+        // pick target: monsters stay calm until a player provokes them (m.targetId is set in hurtMonster)
         let target = m.targetId ? this.players.get(m.targetId) : null;
         if (target && (target.dead || target.map !== mapId || dist(m.x, m.y, target.x, target.y) > m.def.aggro * 2.4)) {
           m.state = 'return'; m.targetId = null; target = null;
         }
-        if (m.state !== 'chase') {
-          let best = null, bestD = m.def.aggro;
-          for (const p of mapPlayers) {
-            if (p.dead) continue;
-            const d = dist(m.x, m.y, p.x, p.y);
-            if (d < bestD) { bestD = d; best = p; }
-          }
-          if (best) { target = best; m.targetId = best.charId; m.state = 'chase'; }
-        }
+        if (!target && m.state === 'chase') { m.state = 'return'; }
         if (m.state === 'chase' && target) {
           const d = dist(m.x, m.y, target.x, target.y);
           const reach = m.def.range + 14;
@@ -624,7 +615,7 @@ export class World {
       // still credit damage to attacker if given
     } else if (attacker && attacker.charId) {
       m.targetId = attacker.charId;
-      if (m.state === 'idle') m.state = 'chase';
+      if (m.state !== 'chase') m.state = 'chase';
       attacker.lastCombat = now;
     }
     m.hp -= dmg;
