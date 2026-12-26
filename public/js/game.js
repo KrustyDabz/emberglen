@@ -28,6 +28,7 @@ const state = {
   chat: [], chatChan: 'world', chatUnread: 0, online: 0,
   panel: null, dialog: null, dialogTab: 'quests',
   stick: { active: false, id: null, dx: 0, dy: 0 }, keys: new Set(),
+  attackHeld: false, attackPointer: null,
   lastSendAt: 0, lastSentPos: { x: 0, y: 0 },
   skillReadyAt: {}, attackReadyAt: 0,
   invite: null, now: 0, nearNpc: null, renderer: null
@@ -634,6 +635,38 @@ function doSkill(skillId) {
   state.net.send({ t: 'skill', skill: skillId, targetId: state.targetId || undefined });
 }
 
+// Attack button: hold it to keep attacking. Slide the held thumb onto a skill, potion or
+// Talk button to use that instead (and stop attacking); slide back to Attack to resume.
+function setupAttackButton() {
+  const btn = $('btnAttack');
+  const stop = () => { state.attackHeld = false; state.attackPointer = null; };
+  btn.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    state.attackHeld = true; state.attackPointer = e.pointerId;
+    try { btn.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    doAttack();
+  });
+  btn.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== state.attackPointer) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    if (!el || !el.closest) return;
+    if (el.closest('#btnAttack')) { state.attackHeld = true; return; }
+    const other = el.closest('.skill-btn, .pot-btn, #btnInteract');
+    if (!other) return;
+    state.attackHeld = false;
+    if (other.classList.contains('skill-btn')) doSkill(other.dataset.skill);
+    else if (other.id === 'btnHeal') useBestPotion(['small_hp', 'large_hp']);
+    else if (other.id === 'btnMana') useBestPotion(['small_mp', 'large_mp']);
+    else if (state.nearNpc) interactNpc(state.nearNpc.id);
+  });
+  const end = (e) => { if (e.pointerId === state.attackPointer) stop(); };
+  btn.addEventListener('pointerup', end);
+  btn.addEventListener('pointercancel', end);
+  btn.addEventListener('lostpointercapture', end);
+  window.addEventListener('blur', stop);
+}
+
 function useBestPotion(ids) {
   if (!state.self || state.selfDead) return;
   const inv = state.self.inventory;
@@ -832,6 +865,7 @@ function renderPanel() {
       <p>Drag the stick in the lower left corner to walk. On a computer, use WASD or the arrow keys.</p>
       <p>Tap the red Attack button (or Space) to hit the nearest monster. Tap a monster to pick a target.</p>
       <p>Your three class skills sit next to the Attack button. They unlock at levels 1, 5 and 10.</p>
+      <p>Hold Attack to keep attacking. While you hold it, slide your thumb onto a skill, a potion or Talk to use that instead.</p>
       <p>The two small buttons use your health and mana potions.</p>
       <h4>People and quests</h4>
       <p>Tap a person in town (or the Talk button) when you stand near them. A <b style="color:#ffe08a">!</b> means a new quest, a <b style="color:#9ff0a8">?</b> means a quest is ready to turn in.</p>
@@ -979,6 +1013,9 @@ function frame(nowMs) {
   if (state.screen !== 'game' || !state.self || !state.renderer) return;
   const time = nowMs / 1000;
 
+  // ----- hold Attack (or Space / J) to keep attacking as soon as each swing is ready
+  if (!state.selfDead && (state.attackHeld || state.keys.has(' ') || state.keys.has('j'))) doAttack();
+
   // ----- movement
   let ix = 0, iy = 0;
   if (state.stick.active && !state.selfDead) { ix = state.stick.dx; iy = state.stick.dy; }
@@ -1109,6 +1146,7 @@ function init() {
   $('btnCreateBack').addEventListener('click', () => { state.net.close(); showScreen('auth'); state.net.connected = false; });
 
   setupStick();
+  setupAttackButton();
   setupKeys();
   setupCanvas();
 
@@ -1125,7 +1163,6 @@ function init() {
   $('panelClose').addEventListener('click', closePanel);
   $('panel').addEventListener('pointerdown', (e) => { if (e.target === $('panel')) closePanel(); });
 
-  onPress($('btnAttack'), doAttack);
   onPress($('btnHeal'), () => useBestPotion(['small_hp', 'large_hp']));
   onPress($('btnMana'), () => useBestPotion(['small_mp', 'large_mp']));
   onPress($('btnInteract'), () => { if (state.nearNpc) interactNpc(state.nearNpc.id); });
