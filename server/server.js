@@ -6,6 +6,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Store } from './db.js';
+import { SaveBackup } from './backup.js';
 import { World, cleanUsername } from './world.js';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
@@ -21,8 +22,17 @@ const MIME = {
   '.webmanifest': 'application/manifest+json'
 };
 
-export function startServer(opts = {}) {
-  const store = new Store(opts.dbPath || DB_PATH);
+export async function startServer(opts = {}) {
+  const dbPath = opts.dbPath || DB_PATH;
+  // Restore the latest save from GitHub (when backup env vars are set) before the database opens.
+  let backup = null;
+  if (opts.backup !== false) {
+    backup = opts.backup || SaveBackup.fromEnv(dbPath);
+    if (backup) {
+      try { await backup.restore(); } catch (e) { console.error('[backup] restore failed:', e.message); }
+    }
+  }
+  const store = new Store(dbPath);
   const world = new World(store, opts.worldOpts || {});
 
   const server = http.createServer(async (req, res) => {
@@ -30,7 +40,7 @@ export function startServer(opts = {}) {
       const url = new URL(req.url, 'http://localhost');
       if (url.pathname === '/health') {
         res.writeHead(200, { 'content-type': 'application/json' });
-        return res.end(JSON.stringify({ ok: true, online: world.players.size, version: '0.1.0' }));
+        return res.end(JSON.stringify({ ok: true, online: world.players.size, version: '0.1.0', backup: backup ? backup.status() : { enabled: false } }));
       }
       if (url.pathname === '/api/status') {
         res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' });
@@ -109,6 +119,8 @@ export function startServer(opts = {}) {
     try { world.tick(); } catch (e) { console.error('tick error', e); }
   }, 100);
 
+  if (backup) { backup.attach(store); backup.start(); }
+
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Emberglen server listening on http://0.0.0.0:${PORT}`);
     for (const list of Object.values(os.networkInterfaces())) {
@@ -118,18 +130,26 @@ export function startServer(opts = {}) {
     }
   });
 
+  let stopping = false;
   const shutdown = () => {
+    if (stopping) return;
+    stopping = true;
     clearInterval(timer);
-    try { world.saveAll(); store.close(); } catch { /* ignore */ }
-    server.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 1500).unref();
+    try { world.saveAll(); } catch { /* ignore */ }
+    if (backup) backup.stop();
+    const done = () => { try { store.close(); } catch { /* ignore */ } process.exit(0); };
+    const finish = () => { server.close(done); setTimeout(done, 1500).unref(); };
+    if (backup && backup.enabled()) {
+      // Last chance to push the newest save before the process ends.
+      Promise.race([backup.flush(), new Promise(r => setTimeout(r, 4000))]).then(finish, finish);
+    } else finish();
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 
-  return { server, world, store };
+  return { server, world, store, backup };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  startServer();
+  startServer().catch((e) => { console.error('failed to start:', e); process.exit(1); });
 }

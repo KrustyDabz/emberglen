@@ -10,7 +10,8 @@ A small online 2D fantasy role-playing game for Android and the web, made for pl
 
 - Web: https://emberglen.onrender.com
 - Android APK: https://github.com/raffsauce/emberglen/releases/download/v0.1.0/emberglen-0.1.0.apk (the app already points at the hosted server)
-- Hosted server: Render free web service `emberglen` (sleeps after about 15 minutes with no players; saves reset when it restarts). For saves that never reset, add a Render Disk mounted at `/var/data`, set `DATA_DIR=/var/data`, and move the service to the Starter plan (about 7 dollars a month). Or host on your own Windows PC with `HOSTING-WINDOWS.md` (ngrok tunnel).
+- Hosted server: Render free web service `emberglen` (sleeps after about 15 minutes with no players; the first player then waits about 30 to 60 seconds). Saves are backed up to GitHub every 10 seconds and restored when the server wakes up, so characters survive sleep and restarts (see "Save backups on GitHub" below).
+- Or host on your own Windows PC with `HOSTING-WINDOWS.md` (ngrok tunnel).
 
 ## What is in version 0.1
 
@@ -38,6 +39,24 @@ Environment variables:
 | --- | --- | --- |
 | `PORT` | `3000` | HTTP + WebSocket port |
 | `DATABASE_PATH` | `data/emberglen.db` | SQLite file |
+| `SAVE_BACKUP_REPO` | _(off)_ | GitHub repo for save backups, for example `raffsauce/emberglen-saves` (private) |
+| `SAVE_BACKUP_TOKEN` | _(off)_ | GitHub token with read/write access to that repo |
+| `SAVE_BACKUP_KEY` | _(off)_ | Passphrase that encrypts the backup file; keep it safe |
+| `SAVE_BACKUP_INTERVAL_MS` | `15000` | How often a changed save is pushed (Render uses `10000`) |
+
+## Save backups on GitHub
+
+The live database is always SQLite. When the three `SAVE_BACKUP_*` variables are set, the server also does this:
+
+- **On boot:** downloads the encrypted snapshot from the backup repo and writes it to the database path before the game starts. On a fresh machine (or after Render sleep) this brings all accounts and characters back.
+- **While running:** about every 10 seconds, if anything was saved, it uploads a new encrypted snapshot (`save.enc`, AES-256-GCM with `SAVE_BACKUP_KEY`) and updates `characters.md`, a short table of character names with class, level and map. The character table only gets a new commit when it changes.
+- **On shutdown:** pushes one last snapshot before the process exits.
+
+The backup repo is private: `https://github.com/raffsauce/emberglen-saves`. The token and key live only in Render environment variables. If GitHub is unreachable, the game keeps saving to the local disk file and retries the backup on the next tick.
+
+The Render service `emberglen` has these variables set, plus `SAVE_BACKUP_INTERVAL_MS=10000`.
+
+## Tests
 | `DATA_DIR` | - | Folder for `emberglen.db` |
 
 On a host with no permanent disk (for example Render without a disk), the database is lost when the service restarts. Attach a Render disk mounted at `/var/data` and set `DATA_DIR=/var/data` to keep accounts and characters.
