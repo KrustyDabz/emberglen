@@ -27,6 +27,10 @@ export class World {
     this.parties = new Map();      // partyId -> { id, leader, members: Set<charId> }
     this.invites = new Map();      // targetCharId -> { partyId, fromId, fromName, at }
     this.nextPartyId = 1;
+    this.trades = new Map();       // tradeId -> { id, a, b, offer: { [charId]: { items: { itemId: qty }, gold, locked } } }
+    this.tradeByChar = new Map();  // charId -> tradeId
+    this.tradeInvites = new Map(); // targetCharId -> { fromId, at }
+    this.nextTradeId = 1;
     this.worldChat = [];
     this.maps = {};
     this.seq = 0;
@@ -301,6 +305,7 @@ export class World {
     if (p.hasChar) {
       try { this.savePlayer(p); } catch { /* ignore */ }
       this.leaveParty(p, true);
+      this.cancelTradesFor(p, `${p.name} left. Trade cancelled.`);
       this.players.delete(p.charId);
       this.invites.delete(p.charId);
     }
@@ -394,6 +399,8 @@ export class World {
         case 'storage': return this.onStorage(p, msg);
         case 'chat': return this.onChat(p, msg);
         case 'party': return this.onParty(p, msg);
+        case 'inspect': return this.onInspect(p, msg);
+        case 'trade': return this.onTrade(p, msg);
         case 'revive': return p.dead ? this.respawn(p) : null;
         default: return;
       }
@@ -691,6 +698,7 @@ export class World {
     if (dmg > 0) this.fx(p.map, { kind: 'dmg', x: p.x, y: p.y, amount: dmg, target: p.charId, onPlayer: true });
     if (p.hp <= 0) {
       p.hp = 0; p.dead = true; p.respawnAt = now + RESPAWN_MS; p.moving = false;
+      this.cancelTradesFor(p, 'Trade cancelled: you fell.');
       this.fx(p.map, { kind: 'playerDeath', target: p.charId, x: p.x, y: p.y, name: p.name });
       this.notify(p, `You fell to ${sourceName}. You will wake up in town in a moment.`, 'error');
       this.pushSelf(p);
@@ -846,9 +854,10 @@ export class World {
 
   onSell(p, msg) {
     const item = ITEMS[msg.itemId];
-    if (!item || item.type === 'gear') return;
+    if (!item) return;
     const npc = this.npcNear(p, msg.npcId);
     if (!npc || !npc.shop) return this.notify(p, 'No shopkeeper nearby.', 'warn');
+    if (!(item.price > 0)) return this.notify(p, `${item.name} cannot be sold.`, 'warn');
     if (!this.removeItem(p, msg.itemId, 1)) return;
     const price = Math.max(1, Math.floor(item.price * 0.4));
     p.gold += price;
@@ -1024,6 +1033,7 @@ export class World {
     p.lastMove = { x: p.x, y: p.y, t: now };
     p.portalLock = now + 900;
     p.moving = false;
+    this.cancelTradesFor(p, 'Trade cancelled: you changed area.');
     p.visited[p.map] = true;
     let changed = false;
     for (const [qid, q] of Object.entries(p.quests)) {
@@ -1197,5 +1207,207 @@ export class World {
       // remove reference from the leaving player's view
       this.send(p, { t: 'party', party: null });
     }
+  }
+
+  // ------------------------------------------------------------ inspect & trade
+
+  // What another player sees when they tap your character in the world.
+  profileInfo(o, viewer) {
+    const s = baseStats(o);
+    return {
+      id: o.charId, name: o.name, cls: o.cls, level: o.level,
+      hp: Math.round(o.hp), maxHp: s.maxHp, mp: Math.round(o.mp), maxMp: s.maxMp,
+      xp: o.xp, xpNext: xpToNext(o.level),
+      atk: Math.round(s.atk * 10) / 10, def: Math.round(s.def * 10) / 10, crit: s.crit, speed: s.speed, range: s.range,
+      equipment: o.equipment || {}, dead: !!o.dead, map: o.map,
+      sameMap: !!(viewer && o.map === viewer.map), party: !!this.partyOf(o)
+    };
+  }
+
+  onInspect(p, msg) {
+    if (!p || !p.hasChar) return;
+    const target = this.players.get(Number(msg.targetId));
+    if (!target || !target.hasChar || !target.entered) return this.notify(p, 'That player is not here.', 'warn');
+    this.send(p, { t: 'profile', profile: this.profileInfo(target, p) });
+  }
+
+  tradeOf(p) {
+    const id = this.tradeByChar.get(p.charId);
+    return id ? this.trades.get(id) || null : null;
+  }
+
+  pushTrade(tr) {
+    for (const [me, other] of [[tr.a, tr.b], [tr.b, tr.a]]) {
+      const p = this.players.get(me), o = this.players.get(other);
+      if (!p || !o) continue;
+      this.send(p, { t: 'trade', trade: {
+        id: tr.id, myId: me, partnerId: o.charId,
+        partner: { id: o.charId, name: o.name, cls: o.cls, level: o.level },
+        mine: tr.offer[me], theirs: tr.offer[other]
+      } });
+    }
+  }
+
+  endTrade(tr, msg, good = false) {
+    if (!this.trades.has(tr.id)) return;
+    this.trades.delete(tr.id);
+    for (const id of [tr.a, tr.b]) {
+      if (this.tradeByChar.get(id) === tr.id) this.tradeByChar.delete(id);
+      const p = this.players.get(id);
+      if (!p) continue;
+      const other = this.players.get(id === tr.a ? tr.b : tr.a);
+      const text = typeof msg === 'function' ? msg(p, other) : msg;
+      this.send(p, { t: 'tradeEnd', msg: text, good });
+    }
+  }
+
+  // Cancel the trade and any trade request that involves p.
+  cancelTradesFor(p, msg = 'Trade cancelled.') {
+    const tr = this.tradeOf(p);
+    if (tr) this.endTrade(tr, msg);
+    this.tradeInvites.delete(p.charId);
+    for (const [k, inv] of [...this.tradeInvites]) if (inv.fromId === p.charId) this.tradeInvites.delete(k);
+  }
+
+  onTrade(p, msg) {
+    const now = this.now();
+    switch (msg.action) {
+      case 'request': {
+        if (p.dead) return this.notify(p, 'You cannot trade while down.', 'warn');
+        const target = this.players.get(Number(msg.targetId));
+        if (!target || !target.entered || target.charId === p.charId) return;
+        if (target.map !== p.map) return this.notify(p, `${target.name} is not in this area.`, 'warn');
+        if (target.dead) return this.notify(p, `${target.name} is down right now.`, 'warn');
+        if (this.tradeOf(p) || this.tradeOf(target)) return this.notify(p, 'One of you is already trading.', 'warn');
+        this.tradeInvites.set(target.charId, { fromId: p.charId, at: now });
+        this.send(target, { t: 'tradeInvite', fromId: p.charId, fromName: p.name });
+        this.notify(p, `Trade request sent to ${target.name}.`, 'info');
+        break;
+      }
+      case 'accept': {
+        const inv = this.tradeInvites.get(p.charId);
+        if (!inv) return;
+        this.tradeInvites.delete(p.charId);
+        if (now - inv.at > 30000) return this.notify(p, 'That trade request has expired.', 'warn');
+        const from = this.players.get(inv.fromId);
+        if (!from || !from.entered || from.disconnected) return this.notify(p, 'That player is no longer here.', 'warn');
+        if (from.map !== p.map) return this.notify(p, `${from.name} is not in this area.`, 'warn');
+        if (from.dead || p.dead) return this.notify(p, 'You cannot trade while down.', 'warn');
+        if (this.tradeOf(p) || this.tradeOf(from)) return this.notify(p, 'One of you is already trading.', 'warn');
+        const tr = { id: this.nextTradeId++, a: from.charId, b: p.charId, offer: {} };
+        tr.offer[from.charId] = { items: {}, gold: 0, locked: false };
+        tr.offer[p.charId] = { items: {}, gold: 0, locked: false };
+        this.trades.set(tr.id, tr);
+        this.tradeByChar.set(from.charId, tr.id);
+        this.tradeByChar.set(p.charId, tr.id);
+        this.pushTrade(tr);
+        break;
+      }
+      case 'decline': {
+        const inv = this.tradeInvites.get(p.charId);
+        if (!inv) return;
+        this.tradeInvites.delete(p.charId);
+        const from = this.players.get(inv.fromId);
+        if (from) this.notify(from, `${p.name} declined the trade.`, 'info');
+        break;
+      }
+      case 'cancel': {
+        const tr = this.tradeOf(p);
+        if (!tr) return;
+        this.endTrade(tr, `${p.name} cancelled the trade.`);
+        break;
+      }
+      case 'add': {
+        const tr = this.tradeOf(p);
+        if (!tr) return;
+        const offer = tr.offer[p.charId];
+        if (offer.locked) return this.notify(p, 'You are ready. Press "Not ready" to change your offer.', 'warn');
+        const id = msg.itemId;
+        if (!ITEMS[id]) return;
+        const already = offer.items[id] || 0;
+        if (this.countItem(p, id) - already <= 0) return this.notify(p, 'You have no more of that item to offer.', 'warn');
+        if (ITEMS[id].type === 'gear' && already >= 1) return this.notify(p, 'You can only offer one of that item.', 'warn');
+        offer.items[id] = already + 1;
+        this.pushTrade(tr);
+        break;
+      }
+      case 'remove': {
+        const tr = this.tradeOf(p);
+        if (!tr) return;
+        const offer = tr.offer[p.charId];
+        if (offer.locked) return this.notify(p, 'You are ready. Press "Not ready" to change your offer.', 'warn');
+        const id = msg.itemId;
+        if (!offer.items[id]) return;
+        offer.items[id] -= 1;
+        if (offer.items[id] <= 0) delete offer.items[id];
+        this.pushTrade(tr);
+        break;
+      }
+      case 'gold': {
+        const tr = this.tradeOf(p);
+        if (!tr) return;
+        const offer = tr.offer[p.charId];
+        if (offer.locked) return this.notify(p, 'You are ready. Press "Not ready" to change your offer.', 'warn');
+        const amount = Math.floor(Number(msg.amount));
+        offer.gold = Number.isFinite(amount) ? Math.max(0, Math.min(p.gold, amount)) : 0;
+        this.pushTrade(tr);
+        break;
+      }
+      case 'lock': {
+        const tr = this.tradeOf(p);
+        if (!tr) return;
+        const offer = tr.offer[p.charId];
+        if (!msg.locked) { offer.locked = false; this.pushTrade(tr); break; }
+        // Drop anything that is no longer in the bag, so nobody offers what they do not have.
+        let changed = false;
+        for (const [id, qty] of Object.entries(offer.items)) {
+          const have = this.countItem(p, id);
+          if (have < qty) { if (have > 0) offer.items[id] = have; else delete offer.items[id]; changed = true; }
+        }
+        if (offer.gold > p.gold) { offer.gold = p.gold; changed = true; }
+        if (changed) this.notify(p, 'Some items were no longer in your bag and were removed from the offer.', 'warn');
+        offer.locked = true;
+        const otherId = tr.a === p.charId ? tr.b : tr.a;
+        if (tr.offer[otherId].locked) return this.executeTrade(tr);
+        this.pushTrade(tr);
+        const other = this.players.get(otherId);
+        if (other) this.notify(other, `${p.name} is ready.`, 'info');
+        break;
+      }
+      default: return;
+    }
+  }
+
+  executeTrade(tr) {
+    const a = this.players.get(tr.a), b = this.players.get(tr.b);
+    if (!a || !b || a.disconnected || b.disconnected) return this.endTrade(tr, 'Trade cancelled: a player left.');
+    const oa = tr.offer[tr.a], ob = tr.offer[tr.b];
+    // Each side must still hold what it is giving (theirs = what the other player hands over).
+    for (const [p, mine] of [[a, oa], [b, ob]]) {
+      if (mine.gold > p.gold) return this.endTrade(tr, 'Trade cancelled: not enough gold.');
+      for (const [id, qty] of Object.entries(mine.items)) if (this.countItem(p, id) < qty) return this.endTrade(tr, 'Trade cancelled: an item is missing.');
+    }
+    // Swap; put both bags and gold back if a bag turns out to be full.
+    const snapA = JSON.stringify(a.inventory), snapB = JSON.stringify(b.inventory);
+    const goldA = a.gold, goldB = b.gold;
+    let ok = true;
+    for (const [p, mine] of [[a, oa], [b, ob]]) {
+      for (const [id, qty] of Object.entries(mine.items)) if (!this.removeItem(p, id, qty)) { ok = false; break; }
+      if (!ok) break;
+    }
+    if (ok) {
+      for (const [p, mine, theirs] of [[a, oa, ob], [b, ob, oa]]) {
+        for (const [id, qty] of Object.entries(theirs.items)) if (!this.addItem(p, id, qty)) { ok = false; break; }
+        if (!ok) break;
+        p.gold = p.gold - mine.gold + theirs.gold;
+      }
+    }
+    if (!ok) {
+      a.inventory = JSON.parse(snapA); a.gold = goldA;
+      b.inventory = JSON.parse(snapB); b.gold = goldB;
+      return this.endTrade(tr, 'Trade cancelled: a bag is full.');
+    }
+    this.endTrade(tr, (p, other) => `Trade with ${other ? other.name : 'player'} complete.`, true);
+    this.pushSelf(a); this.pushSelf(b);
   }
 }

@@ -20,6 +20,7 @@ A small online 2D fantasy role-playing game for Android and the web, made for pl
 - Shared world: Emberglen Town (safe, 6 NPCs), Glowmoss Wilds (slimes, imps, moss wolves) and the Hollow Deep dungeon (cinder bats, bone wardens, the Hollow King boss).
 - 7 quests: one main story chain that leads to the dungeon, plus side quests (talk, defeat, collect, visit).
 - Loot, gold, potions, equipment, shops, storage, level ups, a bag, quest log and a help screen.
+- Tap another player to see their character sheet (stats, health, gear). Trade items and gold with them; both sides press Ready. Shopkeepers buy spare gear at 40% of the price.
 - Party (up to 8), shared experience for nearby party members, party health bars, world chat and party chat.
 - Touch controls: virtual stick, attack, skills and potion buttons. Keyboard also works on desktop (WASD, 1-3, Space, E, C/Enter, B, Q, H, Esc).
 

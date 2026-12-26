@@ -525,7 +525,7 @@ export class Renderer {
     let camX = px - viewW / 2, camY = py - viewH / 2;
     camX = Math.max(0, Math.min(Math.max(0, map.w - viewW), camX));
     camY = Math.max(0, Math.min(Math.max(0, map.h - viewH), camY));
-    st.cam = { x: camX, y: camY };
+    this.cam = st.cam = { x: camX, y: camY };
 
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     // Ground color backdrop in case the view is larger than the map.
