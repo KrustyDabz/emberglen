@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1c2a3a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Emberglen</title>
+<link rel="icon" href="assets/icon.jpg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ------------------------------------------------------------ login -->
+<section id="screen-auth" class="screen">
+  <div class="auth-bg"></div>
+  <div class="auth-card">
+    <img class="logo" src="assets/icon.jpg" alt="">
+    <h1>Emberglen</h1>
+    <p class="sub">A small shared adventure with friends</p>
+    <label class="field"><span>Username</span><input id="authUser" autocomplete="username" maxlength="16" placeholder="3 to 16 letters or numbers"></label>
+    <label class="field"><span>Password</span><input id="authPass" type="password" autocomplete="current-password" maxlength="64" placeholder="At least 4 characters"></label>
+    <div class="row2">
+      <button id="btnLogin" class="btn primary">Log in</button>
+      <button id="btnRegister" class="btn">Create account</button>
+    </div>
+    <div id="authMsg" class="msg"></div>
+    <button id="toggleServer" class="linkbtn">Server address</button>
+    <div id="serverBox" class="server-box hidden">
+      <input id="serverUrl" placeholder="wss://your-server.onrender.com/ws" autocapitalize="off" autocomplete="off" spellcheck="false">
+      <button id="saveServer" class="btn small">Save</button>
+      <p class="hint" id="serverHint">Leave empty on the web to use this page's server.</p>
+    </div>
+    <p class="version">v0.1.0 · Original art, names and story</p>
+  </div>
+</section>
+
+<!-- ------------------------------------------------------------ create character -->
+<section id="screen-create" class="screen hidden">
+  <div class="create-card">
+    <h2>Choose your path</h2>
+    <div id="classGrid" class="class-grid"></div>
+    <div class="create-row">
+      <input id="charName" maxlength="14" placeholder="Character name" autocapitalize="words" autocomplete="off">
+      <button id="btnCreate" class="btn primary">Enter Emberglen</button>
+    </div>
+    <div id="createMsg" class="msg"></div>
+    <button id="btnCreateBack" class="linkbtn">Back to login</button>
+  </div>
+</section>
+
+<!-- ------------------------------------------------------------ game -->
+<section id="screen-game" class="screen hidden">
+  <canvas id="game"></canvas>
+
+  <!-- top left: player card -->
+  <div class="hud tl">
+    <div class="me-card">
+      <img id="mePortrait" class="portrait" alt="">
+      <div class="me-bars">
+        <div class="me-line"><b id="meName">-</b><span id="meLvl">Lv 1</span></div>
+        <div class="bar hp"><i id="barHp"></i><span id="txtHp"></span></div>
+        <div class="bar mp"><i id="barMp"></i><span id="txtMp"></span></div>
+        <div class="bar xp"><i id="barXp"></i><span id="txtXp"></span></div>
+      </div>
+    </div>
+    <div id="questTracker" class="tracker"></div>
+    <div id="partyMini" class="party-mini"></div>
+  </div>
+
+  <!-- top right: menu buttons -->
+  <div class="hud tr">
+    <button class="icon-btn" data-panel="bag" title="Bag">🎒<span>Bag</span></button>
+    <button class="icon-btn" data-panel="quests" title="Quests">📜<span>Quests</span></button>
+    <button class="icon-btn" data-panel="party" title="Party">👥<span>Party</span></button>
+    <button class="icon-btn" data-panel="skills" title="Skills">✨<span>Skills</span></button>
+    <button class="icon-btn" data-panel="help" title="Help">❓<span>Help</span></button>
+    <button class="icon-btn" id="btnChatOpen" title="Chat">💬<span>Chat</span></button>
+  </div>
+
+  <div id="onlineTag" class="online-tag"></div>
+  <div id="mapTag" class="map-tag"></div>
+  <div id="toasts"></div>
+  <div id="chatMini" class="chat-mini"></div>
+
+  <!-- interact button (shows near NPCs and portals) -->
+  <button id="btnInteract" class="interact-btn hidden">Talk</button>
+
+  <!-- virtual stick -->
+  <div id="stickZone">
+    <div id="stick"><div id="knob"></div></div>
+  </div>
+
+  <!-- actions -->
+  <div id="actions">
+    <div class="pots">
+      <button id="btnHeal" class="pot-btn"><span>🧪</span><b>0</b></button>
+      <button id="btnMana" class="pot-btn mana"><span>💧</span><b>0</b></button>
+    </div>
+    <div id="skillBtns" class="skills"></div>
+    <button id="btnAttack" class="attack-btn"><span>⚔</span><small>Attack</small></button>
+  </div>
+
+  <div id="deathOverlay" class="death hidden"><div><h2>You fell...</h2><p>Waking up in town in a moment.</p></div></div>
+
+  <!-- chat panel -->
+  <div id="chatPanel" class="chat-panel hidden">
+    <div class="chat-head">
+      <button class="chan active" data-chan="world">World</button>
+      <button class="chan" data-chan="party">Party</button>
+      <button id="chatClose" class="xbtn">✕</button>
+    </div>
+    <div id="chatLog" class="chat-log"></div>
+    <div class="chat-input">
+      <input id="chatInput" maxlength="160" placeholder="Type a message..." autocomplete="off">
+      <button id="chatSend" class="btn small primary">Send</button>
+    </div>
+  </div>
+
+  <!-- generic panel -->
+  <div id="panel" class="panel hidden">
+    <div class="panel-card">
+      <div class="panel-head"><h3 id="panelTitle"></h3><button id="panelClose" class="xbtn">✕</button></div>
+      <div id="panelBody" class="panel-body"></div>
+    </div>
+  </div>
+
+  <!-- party invite -->
+  <div id="inviteBox" class="invite hidden">
+    <p id="inviteText"></p>
+    <div class="row2"><button id="inviteYes" class="btn small primary">Join</button><button id="inviteNo" class="btn small">No</button></div>
+  </div>
+
+  <div id="connBanner" class="conn hidden"><span>Connection lost.</span><button id="btnReload" class="btn small primary">Reconnect</button></div>
+</section>
+
+<script type="module" src="js/game.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Emberglen</string>
+    <string name="title_activity_main">Emberglen</string>
+    <string name="package_name">com.raffsauce.emberglen</string>
+    <string name="custom_url_scheme">com.raffsauce.emberglen</string>
+</resources>
