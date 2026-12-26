@@ -1,0 +1,24 @@
+{
+  "name": "emberglen",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Emberglen - a small online 2D fantasy RPG for Android and the web",
+  "type": "module",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js",
+    "test": "node --test server/test/*.test.js",
+    "build:apk": "cap sync android && cd android && ./gradlew assembleDebug"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/cli": "^7.0.0",
+    "@capacitor/core": "^7.0.0"
+  }
+}

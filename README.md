@@ -1,0 +1,77 @@
+# Emberglen
+
+A small online 2D fantasy role-playing game for Android and the web, made for playing with a few friends (about 4 to 10 people). It is inspired by the general style of old top-down online RPGs, but every name, line of text, piece of art and the whole world are new.
+
+- **Client:** HTML5 canvas + vanilla JavaScript, wrapped as an Android app with Capacitor.
+- **Server:** Node.js with WebSockets (`ws`) and SQLite (`node:sqlite`).
+- **Art:** hand-drawn style character portraits and title art (made for this project) plus code-drawn sprites, maps and effects.
+
+## What is in version 0.1
+
+- Accounts (username + password) and one character per account, saved on the server automatically.
+- Four classes: Warrior, Mage, Thief, Priest. Three skills each, unlocked at levels 1, 5 and 10.
+- Shared world: Emberglen Town (safe, 6 NPCs), Glowmoss Wilds (slimes, imps, moss wolves) and the Hollow Deep dungeon (cinder bats, bone wardens, the Hollow King boss).
+- 7 quests: one main story chain that leads to the dungeon, plus side quests (talk, defeat, collect, visit).
+- Loot, gold, potions, equipment, shops, storage, level ups, a bag, quest log and a help screen.
+- Party (up to 8), shared experience for nearby party members, party health bars, world chat and party chat.
+- Touch controls: virtual stick, attack, skills and potion buttons. Keyboard also works on desktop (WASD, 1-3, Space, E, C/Enter, B, Q, H, Esc).
+
+## Run locally
+
+```bash
+npm install
+npm start          # serves http://localhost:3000 and the WebSocket at /ws
+npm test           # server unit tests (node --test)
+```
+
+Open `http://localhost:3000` in a browser (use a phone-sized window or your phone on the same network).
+
+Environment variables:
+
+| Name | Default | Use |
+| --- | --- | --- |
+| `PORT` | `3000` | HTTP + WebSocket port |
+| `DATABASE_PATH` | `data/emberglen.db` | SQLite file |
+| `DATA_DIR` | - | Folder for `emberglen.db` |
+
+On a host with no permanent disk (for example Render without a disk), the database is lost when the service restarts. Attach a Render disk mounted at `/var/data` and set `DATA_DIR=/var/data` to keep accounts and characters.
+
+## Build the Android app (APK)
+
+Needs JDK 21 and the Android SDK (platform 35, build-tools 35.0.0).
+
+```bash
+npm install
+npx cap sync android
+cd android && ./gradlew assembleDebug
+# app-debug.apk is in android/app/build/outputs/apk/debug/
+```
+
+The app asks for the game server address on first launch. Enter your server, for example `wss://your-service.onrender.com/ws`, and tap Save. For the web version, the server address is filled in automatically.
+
+## Put the server on Render
+
+1. Push this repo to GitHub.
+2. In Render: **New → Web Service** and pick the repo. Settings: region, plan, build command `npm install`, start command `npm start`.
+3. For a database that survives restarts, add a Render Disk with mount path `/var/data` and set the env var `DATA_DIR=/var/data`.
+4. Render sets `PORT` and gives HTTPS. Players enter `wss://<your-service>.onrender.com/ws` as the server address in the app. On the web version the address is filled in for you.
+
+## Install on a phone
+
+The APK is attached to the GitHub release. Open the release link on the phone, download the APK, allow the browser to install apps from this source, and install. Android 7 or newer is needed.
+
+## Project layout
+
+```
+public/            web client (index.html, style.css, js/, shared/data.js, assets/)
+server/            server.js (HTTP + WebSocket), world.js (game logic), db.js (SQLite)
+server/test/       unit tests for the world logic
+android/           Capacitor Android project (icons, splash, package com.raffsauce.emberglen)
+capacitor.config.json
+```
+
+## Design notes
+
+- The server is the authority for movement speed, walls, combat, loot, quests and saves. Snapshots go to every player on the same map 10 times a second.
+- The client predicts its own walking and corrects when it drifts more than 75 pixels from the server.
+- Accounts use salted scrypt password hashes. All game text is plain data in `public/shared/data.js`, shared by client and server so both sides agree on maps, items, skills and monsters.

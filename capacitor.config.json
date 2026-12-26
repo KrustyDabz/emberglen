@@ -1,0 +1,12 @@
+{
+  "appId": "com.raffsauce.emberglen",
+  "appName": "Emberglen",
+  "webDir": "public",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}
